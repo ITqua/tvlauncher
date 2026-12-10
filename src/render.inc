@@ -897,7 +897,10 @@ proc draw_sheet uses ebx esi edi
         cmp     edi,IT_AUTO
         je      @f
         mov     ecx,s_gPower
-@@:     mov     edx,[sx]
+@@:     push    ecx eax
+        stdcall fill_rect,[sx],eax,[uSheetW],[uHdrH],C_HDRBAND   ; band: a group title, not a menu item
+        pop     eax ecx
+        mov     edx,[sx]
         add     edx,[uRowPad]
         stdcall draw_text,ecx,[fGroup],edx,eax,[w],[uHdrH],AlignNear,C_MUTED
 .noh:   mov     eax,[sx]

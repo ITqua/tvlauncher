@@ -91,6 +91,7 @@ C_ACCENT    = 0FFE11D48h
 C_DANGER    = 0FFEF4444h
 C_WHITE     = 0FFFFFFFFh
 C_SHEET     = 0F00C0C0Dh
+C_HDRBAND   = 2EE11D48h        ; settings group title band: accent tint, unlike the white focus row
 C_GLASS     = 1AFFFFFFh
 C_GLASSLINE = 38FFFFFFh
 C_PILL      = 59000000h
@@ -1057,7 +1058,7 @@ s_update    du 'Оновити лаунчер',0
 s_adOn      du 'увімкнено',0
 s_adOff     du 'вимкнено',0
 s_fmtVer    du 'v%s',0
-s_key       du 'Кнопка «Назад» (утримати)',0
+s_key       du 'Кнопка закриття',0
 s_keyPress  du 'Натисніть кнопку…',0
 s_fmtKey    du 'Код %d',0
 keyNames    dd 0A6h,kBack, 1Bh,kEsc, 08h,kBksp, 0ACh,kHome, 24h,kHome2, 5Dh,kMenu, 0
@@ -1200,7 +1201,7 @@ _psRel      du '\WindowsPowerShell\v1.0\powershell.exe',0
 _adFmt      du '-NoProfile -ExecutionPolicy Bypass -File "%s" -Adblock',0   ; elevated: uBOL + hosts + browser policies
 _updFmt     du '-Update %s -Owner %u',0
 _ubolKey    du 'SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\ddkjiahejlhfcafbddmgiahcphecmpfh\policy',0
-appVer      du '1.1.2',0                 ; = GitHub release tag v1.1.2; the updater compares the two
+appVer      du '1.1.3',0                 ; = GitHub release tag v1.1.3; the updater compares the two
 instScript  file 'install.ps1'                  ; UTF-8 with BOM (PowerShell 5.1 reads Cyrillic only with it)
 INST_SIZE   = $ - instScript
 
