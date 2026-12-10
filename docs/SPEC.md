@@ -70,7 +70,7 @@
     | Кнопка | Команда плитки | Перевірка / winget |
     |---|---|---|
     | Netflix | `msedge.exe --user-data-dir="<exe>\edge-tv" --no-first-run --app=https://www.netflix.com/browse --start-fullscreen` | Edge (App Paths) / `Microsoft.Edge` |
-    | Ex-Fs | `chrome.exe --user-data-dir="<exe>\chrome-app" --no-first-run --disable-features=Translate --app=https://ex-fs.net/ --start-fullscreen` | Chrome / `Google.Chrome` |
+    | Ex-Fs | `chrome.exe --user-data-dir="<exe>\chrome-app" --no-first-run --disable-features=Translate --force-device-scale-factor=1.6 --app=https://ex-fs.net/ --start-fullscreen` (1.6: висота екрана / 1.6 < 768, тож сайт вмикає мобільну верстку на всю ширину; плеєр на сторінці фільму стоїть вище) | Chrome / `Google.Chrome` |
     | YouTube | `chrome.exe --user-data-dir="<exe>\chrome-tv" --no-first-run --app=https://www.youtube.com/tv --start-fullscreen --user-agent="<Tizen TV>"` | Chrome / `Google.Chrome` |
     | Chrome | `chrome.exe --start-fullscreen` | Chrome / `Google.Chrome` |
     | Moonlight | `C:\Program Files\Moonlight Game Streaming\Moonlight.exe` | цей файл / `MoonlightGameStreamingProject.Moonlight` |
@@ -81,6 +81,7 @@
   - політика Chrome `ExtensionInstallForcelist` = uBlock Origin Lite (`ddkjiahejlhfcafbddmgiahcphecmpfh`); Chrome ставить його в усі профілі, зокрема `chrome-tv` і `chrome-app`, і показує «Керується вашою організацією»;
   - керовані налаштування uBOL (`…\Chrome\3rdparty\extensions\<id>\policy`): `defaultFiltering=complete`, `popupBlockMode`, списки `+ukr-0`, `+rus-0`;
   - `hosts`: блок між `# tvlauncher adaway begin/end` зі списком https://adaway.org/hosts.txt. Беруться лише рядки виду `127.0.0.1|0.0.0.0 домен`, тож список не може перенаправити домен на чужу адресу. Якщо рядків менше 1000, файл не змінюється. Повторний запуск замінює блок;
+  - `TranslateEnabled=0` для Chrome: `--disable-features=Translate` уже не ховає панель перекладу;
   - `BackgroundModeEnabled=0` для Chrome і Edge та `StartupBoostEnabled=0` для Edge. Браузер, що лишився працювати у фоні, відкриває нове `--app`-вікно у старому процесі, і `--start-fullscreen` тоді ігнорується (так Netflix відкривався у вікні).
   - Повний uBlock Origin (MV2) у сучасному Chrome не працює, тому лишається Lite.
 - «Оновити лаунчер» (праворуч поточна версія `appVer`) запускає `install.ps1 -Update <ver> -Owner <pid>` у видимій консолі. Скрипт читає `api.github.com/repos/ITqua/tvlauncher/releases/latest`; якщо тег новіший, завантажує `tvlauncher.exe` у `<exe>.new` і перевіряє розмір і `MZ`. Далі закриває лаунчер через `WM_CLOSE` (за 10 с — kill), замінює exe і запускає його. Якщо заміна не вдалась, запускається старий exe.

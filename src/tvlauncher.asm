@@ -1170,7 +1170,9 @@ qcMoon      du 'C:\Program Files\Moonlight Game Streaming\Moonlight.exe',0
 ; web apps get their own browser profile: a running browser ignores --start-fullscreen / --user-agent of a new window
 ; Netflix: same Edge engine + PlayReady DRM as the Store "app" (which is only an Edge PWA), but fullscreen works
 qaNetflix   du '--user-data-dir="%sedge-tv" --no-first-run --app=https://www.netflix.com/browse --start-fullscreen',0
-qaExFs      du '--user-data-dir="%schrome-app" --no-first-run --disable-features=Translate --app=https://ex-fs.net/ --start-fullscreen',0
+; Ex-Fs: scale 1.6 = its 1200 px desktop column across 1920, and screen height / 1.6 < 768 switches the site to its
+; full-width phone layout (player right under the title). shortcut: fixed for 1080-1200 px tall screens, compute from scrH for 4K
+qaExFs      du '--user-data-dir="%schrome-app" --no-first-run --disable-features=Translate --force-device-scale-factor=1.6 --app=https://ex-fs.net/ --start-fullscreen',0
 ; TV user agent, else /tv redirects to desktop YouTube
 qaYouTube   du '--user-data-dir="%schrome-tv" --no-first-run --app=https://www.youtube.com/tv --start-fullscreen '
             du '--user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36"',0
@@ -1191,7 +1193,7 @@ _powershell du 'powershell.exe',0
 _adFmt      du '-NoProfile -ExecutionPolicy Bypass -File "%s" -Adblock',0   ; elevated: uBOL + hosts + browser policies
 _updFmt     du '-Update %s -Owner %u',0
 _ubolKey    du 'SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\ddkjiahejlhfcafbddmgiahcphecmpfh\policy',0
-appVer      du '1.1.0',0                 ; = GitHub release tag v1.1.0; the updater compares the two
+appVer      du '1.1.1',0                 ; = GitHub release tag v1.1.1; the updater compares the two
 instScript  file 'install.ps1'                  ; UTF-8 with BOM (PowerShell 5.1 reads Cyrillic only with it)
 INST_SIZE   = $ - instScript
 

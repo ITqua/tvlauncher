@@ -92,6 +92,7 @@ if ($Adblock) {
         Set-Policy "$p\rulesets" '2' '+rus-0' String
         # a browser left running in the background reuses its process: the next --app window ignores --start-fullscreen
         Set-Policy 'Google\Chrome' BackgroundModeEnabled 0 DWord
+        Set-Policy 'Google\Chrome' TranslateEnabled 0 DWord          # --disable-features=Translate no longer hides the bubble
         Set-Policy 'Microsoft\Edge' BackgroundModeEnabled 0 DWord
         Set-Policy 'Microsoft\Edge' StartupBoostEnabled 0 DWord
     } catch { $failed = $true; Write-Host "Політики браузерів: $($_.Exception.Message)" -ForegroundColor Red }
