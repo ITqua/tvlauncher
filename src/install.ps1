@@ -69,7 +69,8 @@ if ($Adblock) {
     # already elevated (the launcher's own UAC prompt): plain HKLM writes. HKLM\SOFTWARE\Policies is shared by 32/64-bit views
     $failed = $false
     function Set-Policy($key, $name, $value, $type) {
-        New-Item "HKLM:\SOFTWARE\Policies\$key" -Force -ErrorAction SilentlyContinue | Out-Null
+        # New-Item -Force on an existing key recreates it, wiping its values and subkeys
+        if (-not (Test-Path "HKLM:\SOFTWARE\Policies\$key")) { New-Item "HKLM:\SOFTWARE\Policies\$key" -Force | Out-Null }
         Set-ItemProperty "HKLM:\SOFTWARE\Policies\$key" -Name $name -Value $value -Type $type
     }
     try {
@@ -154,7 +155,7 @@ if ($Update) {
 if ($Moonlight) {
     try {
         $k = 'HKCU:\Software\Moonlight Game Streaming Project\Moonlight'
-        New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null
+        if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }   # -Force on an existing key wipes Moonlight's paired PCs
         Set-ItemProperty $k -Name uidisplaymode -Value 2 -Type DWord
     } catch { Write-Host "Moonlight: $($_.Exception.Message)" }
 }
