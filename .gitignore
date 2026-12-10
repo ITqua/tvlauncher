@@ -1,0 +1,12 @@
+# browser profiles (cookies, logins) and runtime data
+chrome-app/
+chrome-tv/
+edge-tv/
+wallpapers/
+tvlauncher.ini
+*.new
+# build output goes to GitHub releases
+tvlauncher.exe
+# third-party images: reference shots, brand logos (install.ps1 draws the tiles on the target PC)
+docs/ref/
+icons/
