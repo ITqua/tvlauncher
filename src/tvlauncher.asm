@@ -227,6 +227,8 @@ proc WindowProc uses ebx esi edi, hwin,umsg,wparam,lparam
         je      .quitapp
         cmp     eax,WM_CLOSE
         je      .quitapp
+        cmp     eax,WM_SYSCOMMAND
+        je      .syscmd
         cmp     eax,WM_DISPLAYCHANGE
         je      .display
         cmp     eax,WM_BING_DONE
@@ -286,12 +288,10 @@ proc WindowProc uses ebx esi edi, hwin,umsg,wparam,lparam
         jne     @f
         movsx   eax,word [lparam]
         movsx   edx,word [lparam+2]
-        stdcall in_rect,eax,edx,cardRect
+        invoke  PtInRect,cardRect,eax,edx
         test    eax,eax
         jnz     .ret0
-        mov     [mode],MODE_SHEET
-        call    sheet_focus_restore
-        call    redraw
+        call    confirm_close
         jmp     .ret0
 @@:     cmp     [mode],MODE_SHEET
         jne     .ret0
@@ -335,15 +335,13 @@ proc WindowProc uses ebx esi edi, hwin,umsg,wparam,lparam
         je      .ret0
         call    shell_hide                      ; explorer may have shown it again
         call    ini_check_reload
-        mov     eax,[wpPending]
-        mov     [wpPending],0
-        test    eax,eax
-        jz      .ret0
-        cmp     eax,2
-        je      @f
-        call    wallpaper_advance
         jmp     .ret0
-@@:     stdcall wallpaper_show,bingNew
+
+.syscmd:                                        ; Alt+F4 meant for a closed app must not quit the launcher;
+        mov     eax,[wparam]                    ; WM_CLOSE itself still quits (the updater sends it)
+        and     eax,0FFF0h
+        cmp     eax,SC_CLOSE
+        jne     .default
         jmp     .ret0
 
 .display:
@@ -411,9 +409,7 @@ proc on_key uses ebx, vk
         stdcall set_focus,eax
         jmp     .done
 .confirm_cancel:
-        mov     [mode],MODE_SHEET
-        call    sheet_focus_restore
-        call    redraw
+        call    confirm_close
         jmp     .done
 
 .home:
@@ -564,9 +560,7 @@ proc activate_focused uses ebx esi
         call    shell_restore                   ; leave Windows tidy before power-off
         stdcall power_action,[confirmItem]
         ret
-.no:    mov     [mode],MODE_SHEET
-        call    sheet_focus_restore
-        call    redraw
+.no:    call    confirm_close
         ret
 .sheet:
         mov     ebx,[items+eax*4]
@@ -656,7 +650,7 @@ proc hit_test uses ebx esi, x,y
         ret
 .tnext: inc     ebx
         jmp     .tiles
-.gear:  stdcall in_rect,eax,edx,gearRect
+.gear:  invoke  PtInRect,gearRect,eax,edx
         test    eax,eax
         jz      .none
         mov     eax,[tileCount]
@@ -688,36 +682,18 @@ proc hit_test uses ebx esi, x,y
         jmp     .items
 .confirm:
         mov     esi,eax
-        stdcall in_rect,esi,edx,btnNoRect
+        invoke  PtInRect,btnNoRect,esi,edx
         test    eax,eax
         jz      @f
         xor     eax,eax
         ret
 @@:     mov     edx,[y]
-        stdcall in_rect,esi,edx,btnYesRect
+        invoke  PtInRect,btnYesRect,esi,edx
         test    eax,eax
         jz      .none
         mov     eax,1
         ret
 .none:  or      eax,-1
-        ret
-endp
-
-proc in_rect, x,y,r                             ; r -> RECT; returns eax = 1 if inside
-        mov     ecx,[r]
-        mov     eax,[x]
-        mov     edx,[y]
-        cmp     eax,[ecx+RECT.left]
-        jl      .no
-        cmp     eax,[ecx+RECT.right]
-        jge     .no
-        cmp     edx,[ecx+RECT.top]
-        jl      .no
-        cmp     edx,[ecx+RECT.bottom]
-        jge     .no
-        mov     eax,1
-        ret
-.no:    xor     eax,eax
         ret
 endp
 
@@ -744,14 +720,17 @@ proc sheet_close
         ret
 endp
 
-proc sheet_focus_restore
+; confirm card -> back to the sheet item that opened it
+proc confirm_close
+        mov     [mode],MODE_SHEET
         mov     eax,[sheetFocusSave]
         mov     [focus],eax
+        call    redraw
         ret
 endp
 
 ; cycle the value of a selector row (source / interval)
-proc selector_step uses ebx, item,dir
+proc selector_step, item,dir
         cmp     [item],IT_SRC
         jne     .interval
         mov     eax,[wpMode]
@@ -897,12 +876,35 @@ proc sec_tick uses ebx
         mov     [lastMinute],eax
         call    redraw
 @@:     ; first start: UAC for ad blocking while we are the foreground window (else it only blinks on the hidden taskbar)
-        cmp     [secCount],2
-        jne     @f
-        cmp     [adPending],0
+        cmp     [adLock],0
         je      @f
+        dec     [adLockSecs]
+        jnz     @f
+        invoke  CloseHandle,[adLock]
+        mov     [adLock],0
+@@:     cmp     [adPending],0
+        je      .wpp
+        cmp     [secCount],2
+        jb      .wpp
+        invoke  GetForegroundWindow             ; another window in front: retry next second
+        cmp     eax,[hwnd]
+        jne     .wpp
         mov     [adPending],0
         call    adblock_run
+.wpp:   ; deferred wallpaper change: here, not on WM_ACTIVATEAPP, which never comes when the user
+        cmp     [wpPending],0                   ; returns from our own dialogs (tile editor, pickers)
+        je      @f
+        invoke  GetForegroundWindow
+        cmp     eax,[hwnd]
+        jne     @f
+        mov     eax,[wpPending]
+        mov     [wpPending],0
+        cmp     eax,2
+        je      .wpBing
+        call    wallpaper_advance
+        jmp     @f
+.wpBing:
+        stdcall wallpaper_show,bingNew
 @@:     ; quick-add install finished: pick up the new program icons
         cmp     [instProc],0
         je      @f
@@ -939,6 +941,8 @@ proc sec_tick uses ebx
         invoke  GetForegroundWindow
         cmp     eax,[hwnd]
         je      .now
+        cmp     [wpPending],0                   ; a waiting new Bing image (2) wins over rotation
+        jne     .bing
         mov     [wpPending],1                   ; change when the launcher is back on screen
         jmp     .bing
 .now:   call    wallpaper_advance
@@ -1100,8 +1104,11 @@ stJpgUpper  du 'photo.JPG',0
 stTxt       du 'notes.txt',0
 stPath      du 'C:\a\Moonlight.exe',0
 stExe       du 'Moonlight.exe',0
+stIni       du 'tvl-selftest.ini',0
+stQuoted    du '"D:\My film.mkv"',0
 _fmtTile    du 'Tile%d',0
 _fmtD       du '%d',0
+_fmtQuoted  du '"%s"',0
 bom         db 0FFh,0FEh
 _sGeneral   du 'General',0
 _sWall      du 'Wallpaper',0
@@ -1185,15 +1192,15 @@ qpExFs      du 'icons\exfs.png',0
 qpYouTube   du 'icons\youtube.png',0
 qpChrome    du 'icons\chrome.png',0
 _instPs1    du 'tvl-install.ps1',0
-_instFmt    du 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%s" -Dir "%sicons" %s',0
+_instFmt    du '"%s" -NoProfile -ExecutionPolicy Bypass -File "%s" -Dir "%sicons" %s',0
 _instId     du ' -Id ',0
 _moonFull   du '-Moonlight',0            ; Moonlight UI fullscreen (also the first-start switch)
 _runas      du 'runas',0
-_powershell du 'powershell.exe',0
+_psRel      du '\WindowsPowerShell\v1.0\powershell.exe',0
 _adFmt      du '-NoProfile -ExecutionPolicy Bypass -File "%s" -Adblock',0   ; elevated: uBOL + hosts + browser policies
 _updFmt     du '-Update %s -Owner %u',0
 _ubolKey    du 'SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\ddkjiahejlhfcafbddmgiahcphecmpfh\policy',0
-appVer      du '1.1.1',0                 ; = GitHub release tag v1.1.1; the updater compares the two
+appVer      du '1.1.2',0                 ; = GitHub release tag v1.1.2; the updater compares the two
 instScript  file 'install.ps1'                  ; UTF-8 with BOM (PowerShell 5.1 reads Cyrillic only with it)
 INST_SIZE   = $ - instScript
 
@@ -1253,6 +1260,8 @@ backScan    dd ?
 backExt     dd ?
 replayLeft  dd ?
 backTimer   dd ?
+hkHook      dd ?
+rehookTimer dd ?
 hkMsg       MSG
 keyName     rw 32
 hookBuf     rw MAX_PATH
@@ -1326,7 +1335,7 @@ section '.idata' import data readable writeable
          GdipScaleTextureTransform,'GdipScaleTextureTransform', GdipTranslateTextureTransform,'GdipTranslateTextureTransform', \
          GdipCreateFontFamilyFromName,'GdipCreateFontFamilyFromName', GdipDeleteFontFamily,'GdipDeleteFontFamily', \
          GdipCreateFont,'GdipCreateFont', GdipDeleteFont,'GdipDeleteFont', \
-         GdipCreateStringFormat,'GdipCreateStringFormat', GdipSetStringFormatAlign,'GdipSetStringFormatAlign', \
+         GdipCreateStringFormat,'GdipCreateStringFormat', GdipDeleteStringFormat,'GdipDeleteStringFormat', GdipSetStringFormatAlign,'GdipSetStringFormatAlign', \
          GdipSetStringFormatLineAlign,'GdipSetStringFormatLineAlign', \
          GdipDrawString,'GdipDrawString', GdipAddPathString,'GdipAddPathString', GdipGetPathWorldBounds,'GdipGetPathWorldBounds', GdipMeasureString,'GdipMeasureString', \
          GdipCreateBitmapFromScan0,'GdipCreateBitmapFromScan0', GdipCreateBitmapFromHBITMAP,'GdipCreateBitmapFromHBITMAP', \

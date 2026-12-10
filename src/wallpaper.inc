@@ -42,16 +42,24 @@ proc wallpaper_next
         jmp     .show
 .dir:   call    wall_folder
         stdcall wall_pick,eax,0
+        test    eax,eax                         ; folder empty or gone (USB, share): keep the current one
+        jz      .keep
         invoke  lstrcpyn,pathBuf2,curWall,1024
 .show:  stdcall wallpaper_show,pathBuf2
+.keep:  ret
         ret
 endp
 
 ; crossfade to path (instant on the very first frame)
-proc wallpaper_show, path
+proc wallpaper_show uses ebx, path
         invoke  lstrcpyn,curWall,[path],1024
+        call    ini_changed                     ; edited in Notepad meanwhile: keep the old stamp so it reloads
+        mov     ebx,eax
         invoke  WritePrivateProfileString,_sWall,_kCurrent,curWall,iniPath   ; start with it next time
+        test    ebx,ebx
+        jnz     @f
         call    ini_stamp
+@@:
         cmp     [base.hdc],0
         jne     @f
         stdcall surface_wallpaper,base,curWall
@@ -86,8 +94,7 @@ endp
 ; curWall = an image from dir: how = -1 newest by name (Bing files are yyyymmdd.jpg), 0 random (not the last one)
 ; eax = number of images
 proc wall_pick uses ebx esi, dir,how
-        mov     word [curWall],0
-        stdcall wall_scan,[dir],-1
+        stdcall wall_scan,[dir],-1              ; no images: curWall keeps the current one
         mov     ebx,eax
         test    ebx,ebx
         jz      .done
@@ -97,20 +104,22 @@ proc wall_pick uses ebx esi, dir,how
         invoke  lstrcat,curWall,_backslash
         invoke  lstrcat,curWall,scanNewest
         jmp     .done
-.rnd:   call    rand
+.rnd:   invoke  lstrcpyn,prevWall,curWall,1024
+        call    rand
         xor     edx,edx
         div     ebx
         mov     esi,edx
+        stdcall wall_scan,[dir],esi
         cmp     ebx,1
-        je      @f
-        cmp     esi,[wpLastIdx]
-        jne     @f
-        inc     esi                             ; no repeat in a row
+        je      .done
+        invoke  lstrcmpi,curWall,prevWall       ; no repeat in a row (by file, also right after a restart)
+        test    eax,eax
+        jnz     .done
+        inc     esi
         cmp     esi,ebx
         jb      @f
         xor     esi,esi
-@@:     mov     [wpLastIdx],esi
-        stdcall wall_scan,[dir],esi
+@@:     stdcall wall_scan,[dir],esi
 .done:  mov     eax,ebx
         ret
 endp
@@ -308,7 +317,7 @@ proc bing_thread uses ebx esi edi, param
         test    eax,eax
         jz      .post
         ; 1) metadata JSON
-        cinvoke wsprintf,bingApi,_bingApiFmt,[param]
+.meta:  cinvoke wsprintf,bingApi,_bingApiFmt,[param]
         stdcall net_read_all,[net],bingApi,bingJson,BING_JSON_MAX
         test    eax,eax
         jz      .close
@@ -317,9 +326,13 @@ proc bing_thread uses ebx esi edi, param
         jz      .close
         stdcall atoi8,bingTok
         mov     [date],eax
+        test    eax,eax                         ; not a yyyymmdd date: never save "0.jpg"
+        jz      .close
         stdcall json_field,_jUrlbase,bingTok,512
         test    eax,eax
         jz      .close
+        cmp     byte [bingTok],'/'              ; a path on www.bing.com, never "@other.host/..."
+        jne     .close
         ; 2) target path wallpapers\yyyymmdd.jpg
         invoke  CreateDirectory,wallDir,0
         cinvoke wsprintf,bingPath,_fmtBingFile,wallDir,[date]
@@ -327,7 +340,13 @@ proc bing_thread uses ebx esi edi, param
         cmp     eax,-1
         je      @f
         mov     [ok],1                          ; already there: nothing new to show
-        jmp     .close
+        cmp     [param],0                       ; filling the cache: day n can be a day we have after a gap
+        je      .close                          ; (PC off a few days), so try the next older one, up to day 7
+        cmp     [param],7
+        jae     .close
+        inc     [param]
+        mov     [ok],0
+        jmp     .meta
 @@:     ; 3) image URL = https://www.bing.com + urlbase + _1920x1080.jpg
         invoke  lstrcpy,bingUrl,_bingHost
         invoke  lstrlen,bingUrl
@@ -354,7 +373,7 @@ proc bing_thread uses ebx esi edi, param
 .rd:    lea     eax,[got]
         invoke  InternetReadFile,[url],bingJson,BING_JSON_MAX,eax
         test    eax,eax
-        jz      .wdone
+        jz      .rdfail                         ; connection dropped: never keep a half image
         cmp     [got],0
         je      .wdone
         cmp     [total],0
@@ -363,9 +382,15 @@ proc bing_thread uses ebx esi edi, param
         jne     .wdone
 @@:     mov     eax,[got]
         add     [total],eax
+        cmp     [total],20000000                ; a 1080p JPEG is < 1 MB
+        ja      .rdfail
         lea     eax,[got]
         invoke  WriteFile,[file],bingJson,[got],eax,0
-        jmp     .rd
+        test    eax,eax
+        jnz     .rd                             ; disk full: drop the file
+.rdfail:
+        invoke  CloseHandle,[file]
+        jmp     .bad
 .wdone: invoke  CloseHandle,[file]
         cmp     [total],10000
         jb      .bad
@@ -484,7 +509,9 @@ proc bing_done uses ebx, date,info              ; info = ok | idx shl 8
         jne     .prune                          ; older day: not today's check
         call    today                           ; local date: Bing's own date can lag behind it
         mov     [lastBing],eax
-        call    config_save
+        ; one key only, unstamped: a full config_save here would overwrite tiles the user is editing in Notepad
+        cinvoke wsprintf,numBuf,_fmtD,eax
+        invoke  WritePrivateProfileString,_sWall,_kLastBing,numBuf,iniPath
 .prune: ; keep the 8 newest
         stdcall wall_scan,wallDir,-1
         cmp     eax,8

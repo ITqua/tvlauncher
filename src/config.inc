@@ -1,6 +1,9 @@
 ; ---------------------------------------------------------------- paths, command line, INI config, tiles
 
 proc init_paths uses edi
+        ; full path: a bare "powershell.exe" is searched in the exe folder first, and that one may run elevated
+        invoke  GetSystemDirectory,psExe,MAX_PATH
+        invoke  lstrcat,psExe,_psRel
         invoke  GetModuleFileName,0,exeDir,MAX_PATH
         lea     edi,[exeDir+eax*2]
 .back:  cmp     edi,exeDir
@@ -117,6 +120,9 @@ proc config_load uses ebx esi edi
         jb      .d
         cmp     [shotMode],0                    ; tile pictures for the defaults (hidden; sec_tick reloads them)
         jne     @f
+        invoke  GetFileAttributes,iniPath       ; folder not writable (Program Files): no INI, so skip the first-run
+        cmp     eax,-1                          ; work, else UAC and the icon script repeat on every boot
+        je      @f
         stdcall run_script,_moonFull,SW_HIDE    ; defaults include Moonlight
         mov     [adPending],1                   ; ... and Chrome web apps: sec_tick asks for UAC
 @@:
@@ -207,10 +213,13 @@ proc config_save uses ebx edi
         mov     edi,eax
         lea     eax,[edi+TD_NAME]
         invoke  WritePrivateProfileString,sectBuf,_kName,eax,iniPath
+        ; GetPrivateProfileString strips one pair of outer quotes: "D:\My film.mkv" would come back unquoted
         lea     eax,[edi+TD_CMD]
-        invoke  WritePrivateProfileString,sectBuf,_kCommand,eax,iniPath
+        cinvoke wsprintf,pathBuf2,_fmtQuoted,eax
+        invoke  WritePrivateProfileString,sectBuf,_kCommand,pathBuf2,iniPath
         lea     eax,[edi+TD_ARGS]
-        invoke  WritePrivateProfileString,sectBuf,_kArgs,eax,iniPath
+        cinvoke wsprintf,pathBuf2,_fmtQuoted,eax
+        invoke  WritePrivateProfileString,sectBuf,_kArgs,pathBuf2,iniPath
         lea     eax,[edi+TD_ICON]
         invoke  WritePrivateProfileString,sectBuf,_kIcon,eax,iniPath
         jmp     .n
@@ -232,17 +241,28 @@ proc ini_stamp
         ret
 endp
 
-; INI edited in Notepad -> reload everything it controls
-proc ini_check_reload
+; eax = 1 when the INI was written by someone else (Notepad) since our last stamp
+proc ini_changed
         invoke  GetFileAttributesEx,iniPath,0,fad
         test    eax,eax
-        jz      .done
+        jz      .no
         mov     eax,[fad.ftLastWriteTime.dwLowDateTime]
         cmp     eax,[iniStamp.dwLowDateTime]
-        jne     .reload
+        jne     .yes
         mov     eax,[fad.ftLastWriteTime.dwHighDateTime]
         cmp     eax,[iniStamp.dwHighDateTime]
-        je      .done
+        jne     .yes
+.no:    xor     eax,eax
+        ret
+.yes:   mov     eax,1
+        ret
+endp
+
+; INI edited in Notepad -> reload everything it controls
+proc ini_check_reload
+        call    ini_changed
+        test    eax,eax
+        jz      .done
 .reload:
         call    ini_stamp
         call    config_load
@@ -325,7 +345,6 @@ proc tile_load_visual uses ebx esi edi, i
         locals
           img  dd ?
           hic  dd ?
-          sz   dd ?
         endl
         mov     ebx,[i]
         stdcall tile_ptr,ebx

@@ -13,6 +13,14 @@ $ProgressPreference = 'SilentlyContinue'          # Invoke-WebRequest is 10x slo
 [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
 Add-Type -AssemblyName System.Drawing
 
+# hosts-format list -> "0.0.0.0 domain" lines. Trust boundary: only "<loopback> domain" lines pass, so a bad
+# download can never redirect a name elsewhere (tested by tools\test-install.ps1)
+function Get-HostsBlock($lines) {
+    $lines | ForEach-Object {
+        if ($_ -match '^\s*(?:127\.0\.0\.1|0\.0\.0\.0)\s+([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})\s*(?:#.*)?$' -and $Matches[1] -ne 'localhost') { "0.0.0.0 $($Matches[1])" }
+    }
+}
+
 # 256 px tile in the launcher's look: vertical gradient, logo in the top 72 % (48 % of the side), name below
 function New-Tile($file, $name, $top, $bottom, $logoUrl, $glyph) {
     $path = Join-Path $Dir $file
@@ -100,19 +108,18 @@ if ($Adblock) {
         Write-Host 'Список AdAway у hosts ...'
         $hosts = "$env:SystemRoot\Sysnative\drivers\etc\hosts"      # we run as 32-bit: System32 would be redirected
         if (-not (Test-Path $hosts)) { $hosts = "$env:SystemRoot\System32\drivers\etc\hosts" }
-        $src = Join-Path $env:TEMP 'tvl-adaway.txt'
-        curl.exe -sfL -m 60 -o $src https://adaway.org/hosts.txt
+        $src = curl.exe -sfL -m 60 https://adaway.org/hosts.txt     # into memory: no file in %TEMP% to swap while we are elevated
         if ($LASTEXITCODE) { throw "curl $LASTEXITCODE" }
-        # trust boundary: keep only "<loopback> domain" lines, so a bad download can never redirect a name elsewhere
-        $block = Get-Content $src | ForEach-Object {
-            if ($_ -match '^\s*(?:127\.0\.0\.1|0\.0\.0\.0)\s+([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})\s*(?:#.*)?$' -and $Matches[1] -ne 'localhost') { "0.0.0.0 $($Matches[1])" }
-        }
+        $block = Get-HostsBlock $src
         if (@($block).Count -lt 1000) { throw "підозріло короткий список ($(@($block).Count))" }
         $begin = '# tvlauncher adaway begin'; $end = '# tvlauncher adaway end'
+        $old = @(Get-Content $hosts)
+        Copy-Item $hosts "$hosts.tvl-bak" -Force
+        $both = ($old -contains $begin) -and ($old -contains $end)   # end marker deleted by hand: strip nothing
         $keep = @(); $skip = $false
-        foreach ($l in (Get-Content $hosts)) {               # drop our previous block, keep the user's own lines
-            if ($l -eq $begin) { $skip = $true; continue }
-            if ($l -eq $end) { $skip = $false; continue }
+        foreach ($l in $old) {                               # drop our previous block, keep the user's own lines
+            if ($both -and $l -eq $begin) { $skip = $true; continue }
+            if ($both -and $l -eq $end) { $skip = $false; continue }
             if (-not $skip) { $keep += $l }
         }
         Set-Content $hosts -Value ($keep + $begin + $block + $end) -Encoding ASCII
@@ -144,7 +151,15 @@ if ($Update) {
         Write-Host 'Перезапускаю лаунчер ...'
         $proc.CloseMainWindow() | Out-Null                    # WM_CLOSE: the launcher gives the taskbar back and exits
         if (-not $proc.WaitForExit(10000)) { $proc.Kill(); $proc.WaitForExit() }
-        try { Move-Item $new $exe -Force } finally { Start-Process $exe }   # failed swap: the old exe starts again
+        $old = "$exe.old"
+        try { [IO.File]::Replace($new, $exe, $old) } catch { Start-Process $exe; throw }   # atomic swap, old kept as .old
+        $p = Start-Process $exe -PassThru
+        if ($p.WaitForExit(15000)) {                          # the new build died at start: roll back
+            Move-Item $old $exe -Force
+            Start-Process $exe
+            throw "нова версія $tag не запускається, повернуто попередню"
+        }
+        Remove-Item $old -ErrorAction SilentlyContinue
         exit 0
     } catch {
         Write-Host "Помилка оновлення: $($_.Exception.Message)" -ForegroundColor Red
@@ -169,7 +184,8 @@ try {
         $t = Join-Path $env:TEMP 'tvl-winget'
         New-Item $t -ItemType Directory -Force | Out-Null
         $rel = 'https://github.com/microsoft/winget-cli/releases/latest/download'
-        $arch = @{ AMD64 = 'x64'; ARM64 = 'arm64'; x86 = 'x86' }[$env:PROCESSOR_ARCHITECTURE]
+        $a = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }   # we run as 32-bit: the OS arch is in ...W6432
+        $arch = @{ AMD64 = 'x64'; ARM64 = 'arm64'; x86 = 'x86' }[$a]
         Invoke-WebRequest "$rel/DesktopAppInstaller_Dependencies.zip" -OutFile "$t\deps.zip" -UseBasicParsing
         Expand-Archive "$t\deps.zip" "$t\deps" -Force
         Get-ChildItem "$t\deps" -Recurse -Filter *.appx | Where-Object { $_.FullName -match "\\$arch\\" } |

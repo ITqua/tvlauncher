@@ -54,6 +54,15 @@ proc self_test uses esi edi
         cmp     eax,[tileY]
         setle   al
         check   <test al,al>                    ; ... and below it
+        ; INI round-trip keeps a fully quoted value (config_save wraps it in one more pair)
+        invoke  GetTempPath,MAX_PATH,pathBuf
+        invoke  lstrcat,pathBuf,stIni
+        cinvoke wsprintf,pathBuf2,_fmtQuoted,stQuoted
+        invoke  WritePrivateProfileString,_sGeneral,_kArgs,pathBuf2,pathBuf
+        invoke  GetPrivateProfileString,_sGeneral,_kArgs,_empty,selBuf,64,pathBuf
+        invoke  DeleteFile,pathBuf
+        invoke  lstrcmp,selBuf,stQuoted
+        check   <test eax,eax>
         ; Back key: exe name of a window from its full path
         stdcall basename,stPath
         invoke  lstrcmp,eax,stExe

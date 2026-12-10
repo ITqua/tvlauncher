@@ -98,7 +98,7 @@ wpIntIdx    dd ?
 lastBing    dd ?
 iniStamp    FILETIME
 bingBusy    dd ?
-wpLastIdx   dd ?
+prevWall    rw 1024
 
 letter      rw 2
 dateBuf     rw 64
@@ -138,7 +138,10 @@ bingTok     rb 512
 bingJson    rb BING_JSON_MAX
 adaptBuf    rb ADAPT_MAX
 edTiles     rb TD_SIZE*MAXT
-adPending   dd ?                                ; first start: ask for the ad-blocking UAC once the window is up
+adPending   dd ?
+adLock      dd ?                                ; read lock on the elevated script, closed after adLockSecs
+adLockSecs  dd ?
+psExe       rw MAX_PATH                                ; first start: ask for the ad-blocking UAC once the window is up
 instProc    dd ?                                ; winget console of the latest quick-add install, 0 = none
 stInfo      STARTUPINFO
 prInfo      PROCESS_INFORMATION

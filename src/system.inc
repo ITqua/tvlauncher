@@ -77,14 +77,27 @@ endp
 ; and the main thread blocks on wallpaper decoding. Timer and replay live here; the close goes to the main window.
 proc hook_thread, param
         invoke  SetWindowsHookEx,WH_KEYBOARD_LL,kb_hook,[hInst],0
+        mov     [hkHook],eax
+        ; one missed LowLevelHooksTimeout (paging after weeks of uptime) removes the hook without notice: renew it
+        invoke  SetTimer,0,0,60000,0
+        mov     [rehookTimer],eax
 .loop:  invoke  GetMessage,hkMsg,0,0,0
         test    eax,eax
         jz      .done
         cmp     eax,-1
         je      .done
-        cmp     [hkMsg.message],WM_TIMER        ; thread timer: held long enough
+        cmp     [hkMsg.message],WM_TIMER
         jne     @f
-        invoke  KillTimer,0,[backTimer]
+        mov     eax,[hkMsg.wParam]
+        cmp     eax,[rehookTimer]
+        jne     .held
+        cmp     [backDown],0                    ; never swap hooks while the key is held
+        jne     .loop
+        invoke  UnhookWindowsHookEx,[hkHook]
+        invoke  SetWindowsHookEx,WH_KEYBOARD_LL,kb_hook,[hInst],0
+        mov     [hkHook],eax
+        jmp     .loop
+.held:  invoke  KillTimer,0,[backTimer]         ; thread timer: held long enough
         mov     [backFired],1
         invoke  PostMessage,[hwnd],WM_BACK_CLOSE,0,0
         jmp     .loop

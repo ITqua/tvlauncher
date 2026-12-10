@@ -268,8 +268,15 @@ proc ed_browse, id,filter
         mov     [ofn.Flags],OFN_FILEMUSTEXIST+OFN_HIDEREADONLY+OFN_NOCHANGEDIR
         invoke  GetOpenFileName,ofn
         test    eax,eax
+        jnz     .set
+        invoke  CommDlgExtendedError            ; field held a URL or shell: path (not a file name): open empty
+        cmp     eax,3002h                       ; FNERR_INVALIDFILENAME
+        jne     .done
+        mov     word [pathBuf],0
+        invoke  GetOpenFileName,ofn
+        test    eax,eax
         jz      .done
-        invoke  SetDlgItemText,[edDlg],[id],pathBuf
+.set:   invoke  SetDlgItemText,[edDlg],[id],pathBuf
 .done:  ret
 endp
 
@@ -357,11 +364,22 @@ endp
 ; ad blocking + browser policies need admin. The launcher asks for UAC itself while it is in the foreground:
 ; a hidden background script only gets a blinking taskbar button, and the taskbar is hidden
 proc adblock_run
-        call    script_write
+        cmp     [adLock],0                      ; pressed again within 30 s: drop the old lock first
+        je      @f
+        invoke  CloseHandle,[adLock]
+        mov     [adLock],0
+@@:     call    script_write
         test    eax,eax
         jz      .done
+        ; read-only share lock: no same-user process can swap the script while UAC waits and PowerShell reads it;
+        ; sec_tick drops the lock after 30 s (run_script cannot rewrite the file until then)
+        invoke  CreateFile,pathBuf,GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,0,0
+        cmp     eax,-1
+        je      .done
+        mov     [adLock],eax
+        mov     [adLockSecs],30
         cinvoke wsprintf,pathBuf2,_adFmt,pathBuf
-        invoke  ShellExecute,[hwnd],_runas,_powershell,pathBuf2,0,SW_SHOWNORMAL
+        invoke  ShellExecute,[hwnd],_runas,psExe,pathBuf2,0,SW_SHOWNORMAL
 .done:  ret
 endp
 
@@ -394,7 +412,7 @@ proc run_script uses ebx, extra,show
         call    script_write
         test    eax,eax
         jz      .done
-        cinvoke wsprintf,pathBuf2,_instFmt,pathBuf,exeDir,[extra]
+        cinvoke wsprintf,pathBuf2,_instFmt,psExe,pathBuf,exeDir,[extra]
         mov     [stInfo.cb],sizeof.STARTUPINFO
         mov     [stInfo.dwFlags],STARTF_USESHOWWINDOW
         mov     eax,[show]

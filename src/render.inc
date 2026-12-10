@@ -67,6 +67,7 @@ proc metrics_free uses ebx esi
 .rest:  invoke  GdipDeleteFontFamily,[famIcons]
         invoke  GdipDeleteBrush,[gBrush]
         invoke  GdipDeletePath,[gPath]
+        invoke  GdipDeleteStringFormat,[gFmt]   ; else one leaks per resolution change (TV hotplug)
         stdcall surface_free,back
         cmp     [fading],0
         je      @f
@@ -149,6 +150,7 @@ proc surface_wallpaper uses ebx esi edi, s,path
         cmp     word [eax],0
         je      .gradient
         lea     eax,[img]
+        ; shortcut: full-size decode, peak RAM ~ 4*w*h (24 MP photo ~ 96 MB); use WIC scaled decode if folder photos exceed ~4 MP
         invoke  GdipLoadImageFromFile,[path],eax
         test    eax,eax
         jnz     .gradient
